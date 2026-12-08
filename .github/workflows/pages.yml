@@ -1,0 +1,45 @@
+name: Build and deploy AstroPaper
+on:
+  push:
+    branches: [master, astropaper-migration]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.3.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Verify legacy article paths
+        run: |
+          for name in Exploring-LNK-Malware-Loaders Malware-Campaign-Potentially-Linked-to-DPRK-Konni-Group pupkin-info-stealer-analysis cache-ronin-yootheme-exploitation-workspace; do
+            test -f "dist/blog/$name/index.html" || exit 1
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
