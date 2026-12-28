@@ -53,7 +53,7 @@ and rehearse it.
 | Path | What it is |
 |---|---|
 | `/` (web root) | Running C2: `EmC2Client.dll/.exe/.pdb`, `emc2-server.pfx`, `license.lic`, `agent_*.exe` builds, `dlg*.txt` debug logs, `Stealer_Cookies_*.csv` |
-| `/plugins/` | 30 encrypted `.bin` capability modules + `manifest.json` |
+| `/plugins/` | 30 encrypted `.bin` modules (29 manifest plugins + `agent.bin` template) + `manifest.json` |
 | `/certs/` | `server.pfx` |
 | `/dl/` | ~460-file build-and-test workshop: build scripts, lab agents, MCP harness, tunnelers, LPE PoCs, 5× stealer-dump DBs |
 | `recv/`, `stealer/`, `win-x64/`, `wwwroot/` | Linked but not enumerated: re-fetching live attacker infra would be active contact |
@@ -398,9 +398,11 @@ Plugins are encrypted `.bin` modules loaded via `EmC2.Client.Core.Infrastructure
 `PluginRepository` against `manifest.json`, which tiers each by **`MinPlan`** (subscription gate).
 Recovered without executing anything, from the agent's own manifest: 29 plugins, 53 distinct command
 types, each gated by `MinPlan` (Plan 0 core-stager up to Plan 3 top tier). ("29" is the `manifest.json`
-figure; the on-disk `/plugins/` directory actually lists 30 `.bin` modules: the 29 capabilities plus the
-agent core, a loader, a minimal stager, and a `Stealer.emc2.bin`, the operator's EmC2-customised rebuild
-of the stock `Stealer.bin`.)
+figure. The on-disk `/plugins/` directory holds one `.bin` more than that: the 29 manifest modules plus
+`agent.bin`, the base agent template the build pipeline stamps into every build (`AgentBuildPipelineService`
+loads `plugins/agent.bin`). It is not a capability plugin and is not in the manifest, so the on-disk split
+is 29 plugins plus one agent template. The `Stealer.emc2.bin` name is just the operator's rename of the
+stock `Stealer.bin` by `patch_plugins.ps1`, not a separate module.)
 
 | Plan | Plugins (command types) |
 |---|---|
