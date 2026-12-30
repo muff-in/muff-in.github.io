@@ -67,6 +67,19 @@ privilege-escalation PoCs. One directory runs EmC2; the other builds and rehears
 
 ---
 
+## Architecture at a glance
+
+Before the decompiled detail, here is how the pieces fit. An external AI agent drives the EmC2 console
+over a loopback MCP channel. The console builds and crypts agents, and tasks the production C2 that
+infected endpoints beacon to. Solid arrows are things I observed on the recovered files; dashed arrows
+are inferred or low-confidence (the ClickFix-to-Japan delivery link, and whether a real victim fleet was
+ever driven from this build).
+
+![EmC2 / Dead Hand architecture: an AI agent driving the EmC2 console over loopback MCP, the build and crypter pipeline, and the production C2 that endpoints beacon to](/assets/images/blog3/11-architecture.svg)
+*Control plane (AI agent to MCP to console), build and delivery path, and the production C2. Defanged.*
+
+---
+
 ## The controller binary
 
 The console ships as a published .NET app, so two files matter. `EmC2Client.exe` is a native C++
@@ -393,7 +406,9 @@ operator self-infection and falls short of a confirmed identity.
 
 ## MITRE ATT&CK
 
-Techniques backed by a recovered artifact (plugin, command handler, script or log), not by inference:
+Techniques backed by a recovered artifact (plugin, command handler, script or log), not by inference.
+Rows citing a plugin or manifest entry are declared capabilities, since the encrypted `.bin` internals
+were not run; rows citing a script, log or client-side handler are observed on the recovered files.
 
 | Tactic | Technique | Evidence in EmC2 |
 |---|---|---|
@@ -402,10 +417,11 @@ Techniques backed by a recovered artifact (plugin, command handler, script or lo
 | Execution | T1059.001 / .003 PowerShell / cmd | stager chain; `boot.ps1`, `watch.ps1` |
 | Persistence | T1053.005 Scheduled Task | `emc2agentwatch` (every 1 min) |
 | Persistence | T1098.004 SSH `authorized_keys` | `installkey.ps1` operator key |
-| Priv-Esc | T1134 / T1068 Token / exploit | Potato PoCs, `KernelExploits`, `GetSystem`, `run_privesc` |
+| Priv-Esc | T1134.001 Token impersonation/theft | Potato PoCs (`GodPotato`/`JuicyPotatoNG`/`PrintSpoofer`/`SweetPotato`), `GetSystem`, SeImpersonate abuse |
+| Priv-Esc | T1068 Exploitation for priv-esc | `KernelExploits` (CVE-2024-26229/30088/35250); `run_privesc` CVE keys |
 | Defense Evasion | T1562.001 Disable tools | `AntivirusKiller`; Defender exclusions for `C:\emc2` |
 | Defense Evasion | T1070 / T1070.001 Indicator removal | `LogWipe` (cmd 14500) |
-| Defense Evasion | T1014 Rootkit | `Rootkit` plugin (hides proc + binary) |
+| Defense Evasion | T1014 Rootkit | `Rootkit` plugin (hides proc + binary; manifest-declared, `.bin` not recovered) |
 | Defense Evasion | T1055 Process injection | transacted hollow into `svchost.exe`; `InjectShellcode` |
 | Credential Access | T1003 OS credential dumping | `CredentialDump` (SAM/DPAPI/DCSync) |
 | Credential Access | T1555.003 Browser credentials | `UnwrapAsSystem.cs` Chrome app-bound unwrap; `Stealer` |
@@ -414,7 +430,7 @@ Techniques backed by a recovered artifact (plugin, command handler, script or lo
 | Collection | T1125 / T1123 Video / audio | `WebcamCapture`, `RemoteAudio` |
 | C2 | T1071.001 / T1573 App-layer / encrypted | MsgPack+AES over TLS :8443 |
 | C2 | T1572 Protocol tunneling | SOCKS tunnelers in `/dl/` |
-| Exfiltration | T1567 Exfil over web service | Discord webhook / Telegram bot |
+| Exfiltration | T1567.004 Exfil over webhook | Discord webhook / Telegram bot (`PostToDiscordAsync` / `PostToTelegramAsync`) |
 | Impact | T1496 Resource hijacking | `Miner` (xmrig) |
 
 ## Detection
@@ -462,6 +478,52 @@ starting points. On a victim the agent's `.bin` modules would drive equivalent b
 - **Loopback MCP** (observed on the console box, inferred on victims): an unauthenticated `POST /mcp`
   JSON-RPC listener on `127.0.0.1:<ephemeral>` with a `GET /health` sibling. On an operator console this
   is the AI control plane; on a normal endpoint it has no business existing.
+
+**One worked through to a full Sigma rule.** The Defender-exclusion case is the most portable, because
+the write lands in logged process telemetry. The other items follow the same shape:
+
+```yaml
+title: EmC2 operator-host setup — Defender exclusion add for agent paths
+id: b7f3e2a1-9c4d-4e6a-8f12-3d5a7c9e1b04
+status: experimental
+description: >
+  Add-MpPreference exclusion for the EmC2 install directory and artifacts, matching the operator
+  setup.ps1 recovered from the open directory. Hunt candidate, not validated against production telemetry.
+author: Navneet Raj
+date: 2026/12/30
+references:
+  - hxxp://91.92.33[.]129:8080/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_cmd:
+    CommandLine|contains|all:
+      - 'Add-MpPreference'
+      - 'ExclusionPath'
+  selection_marker:
+    CommandLine|contains:
+      - '\emc2'
+      - 'EmC2Client'
+      - '.bin'
+  condition: selection_cmd and selection_marker
+fields:
+  - Image
+  - CommandLine
+  - ParentImage
+falsepositives:
+  - Legitimate administrative AV-exclusion management
+level: high
+```
+
+**Event sources for the rest.** Scheduled task `emc2agentwatch`: Security 4698 (task created), or
+Windows Defender Operational 5007 (settings changed) as an alternative anchor for the exclusion; the RDP
+`PortNumber` move off 3389 and the firewall rule show up in Sysmon 13 (registry set) and 4657; the SSH-key
+drop and `sshd` enable in Sysmon 1 / Security 4688 with command-line auditing.
+
+**Limitation.** Every item here derives from operator-side setup scripts. On a victim the agent `.bin`
+modules perform equivalent actions through API calls that need not spawn these command lines, so the
+rules catch the manual/operator-setup path, not necessarily the packed agent.
 
 ## Execution flow
 
