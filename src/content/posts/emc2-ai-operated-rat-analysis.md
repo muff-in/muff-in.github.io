@@ -505,7 +505,6 @@ detection:
     CommandLine|contains:
       - '\emc2'
       - 'EmC2Client'
-      - '.bin'
   condition: selection_cmd and selection_marker
 fields:
   - Image
@@ -513,7 +512,7 @@ fields:
   - ParentImage
 falsepositives:
   - Legitimate administrative AV-exclusion management
-level: high
+level: medium
 ```
 
 **Event sources for the rest.** Scheduled task `emc2agentwatch`: Security 4698 (task created), or
