@@ -465,18 +465,17 @@ starting points. On a victim the agent's `.bin` modules would drive equivalent b
 
 ## Execution flow
 
-```mermaid
-flowchart TD
-  L["ClickFix fake-verification lure<br/>imnotabotcheck[.]com / githublabs[.]com"] --> P["victim pastes PowerShell (Win+R)"]
-  P --> S1["stage1 → AMSI patch → stage2"]
-  S1 --> H["transacted hollow into svchost.exe"]
-  H --> A["EmC2 agent (.NET, obfuscated)"]
-  A -->|MsgPack/AES over TLS| C2["172.93.215[.]222:8443 (prod C2)"]
-  OP["AI/LLM agent"] -->|MCP tools| MCP["EmC2 McpServerHost"]
-  MCP --> CON["EmC2Client console @ 91.92.33[.]129"]
-  CON -->|tasking| C2
-  A --> LOOT["Stealer → Discord/Telegram + C2"]
-```
+**Infection chain (victim side):**
+
+1. ClickFix fake-verification lure (`imnotabotcheck[.]com` / `githublabs[.]com`)
+2. Victim pastes the PowerShell one-liner via Win+R
+3. `stage1` → AMSI patch → `stage2`
+4. Transacted hollowing into `svchost.exe`
+5. EmC2 agent (.NET, obfuscated) executes
+6. Agent beacons to the production C2 `172.93.215[.]222:8443` (MessagePack + AES over TLS)
+7. Stealer loot is pushed to a Discord/Telegram webhook and the C2
+
+**Control plane (operator side):** an AI/LLM agent calls MCP tools on `EmC2.Client.Mcp.McpServerHost`, which runs inside the `EmC2Client` console at `91.92.33[.]129` and tasks the same production C2 that the agents beacon to.
 
 ## Hashes
 
