@@ -146,8 +146,8 @@ The transport is a loopback-only `HttpListener` JSON-RPC endpoint
 (`httpListener.Prefixes.Add("http://127.0.0.1:<ephemeral>/")`, route `POST /mcp`, `GET /health`), with
 no authentication check in `HandleContextAsync` and no OpenAI or Anthropic SDK embedded. The model runs
 as a separate local MCP client on the console box (or over a tunnel) and connects in; it isn't exposed
-to the network. In plain terms: the operator points an AI agent at EmC2 and it drives the intrusion on
-its own.
+to the network. In plain terms: the architecture lets the operator point an AI agent at EmC2 and have it drive the
+intrusion on its own. Whether that was done against a real victim fleet is a separate question (below).
 
 `BuildTools()` registers the tools with the exact natural-language descriptions and JSON schemas the
 model receives, decompiled verbatim:
@@ -382,10 +382,10 @@ attribution leads come from:
 (NiceNIC, Cloudflare-fronted), a lookalike of the unrelated legitimate `bluedolphin.io`, with its TLS
 cert minted in the same hour as registration. It served business-themed ZIPs with Japanese filenames,
 the main one `広告運用シミュレーションテンプレート_2026.zip` ("Ad-Operation Simulation Template"), padded to
-40 MB to clear sandbox upload limits (SHA-256 `4eb69546…cfb18`). That is an observed, live campaign
-against Japanese organizations. As noted in the summary, I did not recover any artifact showing the
-Japan ZIP was produced by the ClickFix generator, so delivery-by-ClickFix is unproven here (low
-confidence).
+40 MB to clear sandbox upload limits (SHA-256 `4eb69546…cfb18`). That is live, Japanese-themed
+delivery infrastructure: it shows targeting of Japanese organizations, not any confirmed delivery or
+compromise. As noted in the summary, I did not recover any artifact showing the Japan ZIP was produced
+by the ClickFix generator, so delivery-by-ClickFix is unproven here (low confidence).
 
 > **Victim-count caveat (stated once, in full).** The recovered stealer DB (`clean_agents5.db`) holds
 > 119 stealer dumps across 21 agent GUIDs over a 7-day window (2026-12-09 to 12-16). But every
@@ -407,31 +407,35 @@ operator self-infection and falls short of a confirmed identity.
 ## MITRE ATT&CK
 
 Techniques backed by a recovered artifact (plugin, command handler, script or log), not by inference.
-Rows citing a plugin or manifest entry are declared capabilities, since the encrypted `.bin` internals
-were not run; rows citing a script, log or client-side handler are observed on the recovered files.
+The *Where* column separates victim-side implant behaviour (`agent`) from operator-side workshop or
+delivery tooling (`operator`) whose use against real victims I did not confirm. Rows citing a plugin or
+manifest entry are declared capabilities, since the encrypted `.bin` internals were not run; rows citing
+a script, log or client-side handler are observed on the recovered files. IDs are current as of ATT&CK
+v20 (the v19/v20 restructure moved tool-tampering and log-clearing to T1685 under the new Defense
+Impairment tactic).
 
-| Tactic | Technique | Evidence in EmC2 |
-|---|---|---|
-| Initial Access | T1566 Phishing | `bluedolphin-ip[.]com` JP lure ZIPs; ClickFix lure domains |
-| Execution | T1204.004 / .002 User Execution (ClickFix / malicious file) | `winr_powershell` Win+R paste; lure ZIPs |
-| Execution | T1059.001 / .003 PowerShell / cmd | stager chain; `boot.ps1`, `watch.ps1` |
-| Persistence | T1053.005 Scheduled Task | `emc2agentwatch` (every 1 min) |
-| Persistence | T1098.004 SSH `authorized_keys` | `installkey.ps1` operator key |
-| Priv-Esc | T1134.001 Token impersonation/theft | Potato PoCs (`GodPotato`/`JuicyPotatoNG`/`PrintSpoofer`/`SweetPotato`), `GetSystem`, SeImpersonate abuse |
-| Priv-Esc | T1068 Exploitation for priv-esc | `KernelExploits` (CVE-2024-26229/30088/35250); `run_privesc` CVE keys |
-| Defense Evasion | T1562.001 Disable tools | `AntivirusKiller`; Defender exclusions for `C:\emc2` |
-| Defense Evasion | T1070 / T1070.001 Indicator removal | `LogWipe` (cmd 14500) |
-| Defense Evasion | T1014 Rootkit | `Rootkit` plugin (hides proc + binary; manifest-declared, `.bin` not recovered) |
-| Defense Evasion | T1055 Process injection | transacted hollow into `svchost.exe`; `InjectShellcode` |
-| Credential Access | T1003 OS credential dumping | `CredentialDump` (SAM/DPAPI/DCSync) |
-| Credential Access | T1555.003 Browser credentials | `UnwrapAsSystem.cs` Chrome app-bound unwrap; `Stealer` |
-| Discovery | T1046 / T1057 Network / process | `NetworkScan`; MCP `list_processes` |
-| Lateral Movement | T1021.001 / T1569.002 RDP / service | `HRDP`; `LateralMovement` (SCM) |
-| Collection | T1125 / T1123 Video / audio | `WebcamCapture`, `RemoteAudio` |
-| C2 | T1071.001 / T1573 App-layer / encrypted | MsgPack+AES over TLS :8443 |
-| C2 | T1572 Protocol tunneling | SOCKS tunnelers in `/dl/` |
-| Exfiltration | T1567.004 Exfil over webhook | Discord webhook / Telegram bot (`PostToDiscordAsync` / `PostToTelegramAsync`) |
-| Impact | T1496 Resource hijacking | `Miner` (xmrig) |
+| Tactic | Technique | Where | Evidence in EmC2 |
+|---|---|---|---|
+| Initial Access | T1566 Phishing | operator | `bluedolphin-ip[.]com` JP lure ZIPs; ClickFix lure domains (delivery method unproven) |
+| Execution | T1204.004 / .002 User Execution (ClickFix / malicious file) | agent | `winr_powershell` Win+R paste; lure ZIPs |
+| Execution | T1059.001 / .003 PowerShell / cmd | agent | stager chain; `boot.ps1`, `watch.ps1` |
+| Persistence | T1053.005 Scheduled Task | agent | `emc2agentwatch` (every 1 min) |
+| Persistence | T1098.004 SSH `authorized_keys` | agent | `installkey.ps1` operator key |
+| Priv-Esc | T1134.001 Token impersonation/theft | agent | Potato PoCs (`GodPotato`/`JuicyPotatoNG`/`PrintSpoofer`/`SweetPotato`), `GetSystem`, SeImpersonate abuse; `run_privesc` |
+| Priv-Esc | T1068 Exploitation for priv-esc | agent | `KernelExploits` (CVE-2024-26229/30088/35250); `run_privesc` CVE keys |
+| Defense Impairment | T1685 Disable or modify tools | agent | `AntivirusKiller`; Defender exclusions for `C:\emc2` |
+| Defense Impairment | T1685.005 Clear Windows event logs | agent | `LogWipe` (cmd 14500) |
+| Defense Evasion | T1014 Rootkit | agent | `Rootkit` plugin (hides proc + binary; manifest-declared, `.bin` not recovered) |
+| Defense Evasion | T1055 Process injection | agent | transacted hollow into `svchost.exe`; `InjectShellcode` |
+| Credential Access | T1003 OS credential dumping | agent | `CredentialDump` (SAM/DPAPI/DCSync) |
+| Credential Access | T1555.003 Browser credentials | agent | `UnwrapAsSystem.cs` Chrome app-bound unwrap; `Stealer` |
+| Discovery | T1046 / T1057 Network / process | agent | `NetworkScan`; MCP `list_processes` |
+| Lateral Movement | T1021.001 / T1569.002 RDP / service | agent | `HRDP`; `LateralMovement` (SCM) |
+| Collection | T1125 / T1123 Video / audio | agent | `WebcamCapture`, `RemoteAudio` |
+| C2 | T1573.001 Encrypted channel (symmetric) | agent | MsgPack+AES over TLS :8443 |
+| C2 | T1572 Protocol tunneling | operator | SOCKS tunnelers in `/dl/` (victim-side use unconfirmed) |
+| Exfiltration | T1567.004 Exfil over webhook | agent | Discord webhook / Telegram bot (`PostToDiscordAsync` / `PostToTelegramAsync`) |
+| Impact | T1496 Resource hijacking | agent | `Miner` (xmrig) |
 
 ## Detection
 
