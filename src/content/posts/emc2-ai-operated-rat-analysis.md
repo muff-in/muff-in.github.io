@@ -1,7 +1,7 @@
 ---
 title: "Dead Hand: an AI-operated Azalea RAT, pulled off its own open build server"
 pubDatetime: 2026-12-26T00:00:00Z
-description: "A static teardown of EmC2, one operator's rebrand of the commercial Azalea RAT / AzaleaControl MaaS, recovered from its own exposed build server. The part I hadn't seen before: a controller-side MCP server that lets an AI agent drive the whole victim fleet. Dead Hand is my working label for this activity."
+description: "A static teardown of EmC2, one operator's rebrand of the commercial Azalea RAT / AzaleaControl MaaS, recovered from its own exposed build server. The part I hadn't seen before: a controller-side MCP server that exposes fleet-operation tools to an AI model. Dead Hand is my working label for this activity."
 tags: ["malware-analysis","dotnet","rat","c2","clickfix","mcp","threat-hunting"]
 ---
 
