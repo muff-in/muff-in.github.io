@@ -22,8 +22,8 @@ calls the controller `Trojan:MSIL/AzaleaRat`.
 agent-control tools to an external AI agent: list victims, run commands, escalate, exfiltrate. I
 couldn't find a controller-side MCP plane in any public Azalea write-up, and it carries none of the
 vendor's obfuscation, so I read it as this operator's own addition. There is prior art for commodity
-RATs touching AI, but it sits on the victim side; this sits on the operator's console, driving the
-fleet. I call the operation **Dead Hand**, after the Soviet system built to fire with no human hand on
+RATs touching AI, but it sits on the victim side; this sits on the operator's console, exposing
+fleet-operation tools. I call the operation **Dead Hand**, after the Soviet system built to fire with no human hand on
 the trigger: a model on the trigger, not a person at the keyboard. I use it only as a working label
 for the activity; it names no tracked group and makes no attribution claim.
 
