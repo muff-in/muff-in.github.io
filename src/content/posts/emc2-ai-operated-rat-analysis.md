@@ -13,7 +13,7 @@ builds, client debug logs, a stealer-dump database, and a separate workshop of b
 The operator calls it EmC2.
 
 **The malware.** EmC2 is not a new family. It is one operator's skin-deep rebrand of the commercial
-Azalea RAT (the AzaleaControl MaaS, documented by Rubrik Zero Labs, Point Wild and Brinztech, sold at
+Azalea RAT (the AzaleaControl MaaS, documented by Rubrik Zero Labs and Point Wild, sold at
 `azaleacontrol[.]biz`). The old name is still all over the binary: UTF-16 `Azalea` strings, BAML/XAML
 pack URIs like `/Azalea.Client;V1.13.3;component/…`, and the vendor's own backend domains. Defender
 calls the controller `Trojan:MSIL/AzaleaRat`.
@@ -77,7 +77,7 @@ PE sections; Detect It Easy confirms it is just the .NET Core loader.
 ![Detect It Easy: EmC2Client.exe is a C++ .NET Core loader](/assets/images/blog3/03-die-exe-dotnet-loader.png)
 *The `.exe` is the loader (`C++ … .NET Core (Loader)`); the logic lives in `EmC2Client.dll`.*
 
-- **File:** `EmC2Client.dll` — .NET assembly (PE32+ / x64), WPF (`Wpf.Ui`, `CommunityToolkit.Mvvm`)
+- **File:** `EmC2Client.dll`, a .NET assembly (PE32+ / x64), WPF (`Wpf.Ui`, `CommunityToolkit.Mvvm`)
 - **Size:** 13,089,792 bytes · **SHA-256:** `76d59d89e7d212b982e9d1a56e3262cfae6055e0b91af25d289856a327945566` · **MVID:** `a1125387-…`
 
 The client is name-obfuscated (fields like `contextDecider`, `MovePassiveValue` are junk), so the
@@ -217,7 +217,7 @@ and posts to `hxxps://2cme[.]tpyrcorex[.]com/k5vnuy1crgda/v1/crypt` (UA `EmC2/1.
 a hard-coded `Authorization: Bearer` token baked into the DLL (value withheld). The vendor path runs in
 parallel against `azaleacontrol[.]biz/api/crypt/…` with its own `authKey`, plus `/api/auth/account` and
 `/api/auth/withdraw` (credit/balance) endpoints. So every "FUD" build leaves a row in a third-party
-crypter's logs, and the embedded token identifies the account: a takedown and law-enforcement pivot.
+crypter's logs, and the embedded token ties each build to one crypter account.
 
 Passive RDAP (2026-12-25): `tpyrcorex[.]com` was registered 2026-12-21 through NiceNIC behind Cloudflare,
 registrant redacted, no public site, so the crypt-service operator stays unidentified. "Xerocrypt" is
@@ -308,7 +308,7 @@ operator runs a license-bypassed, cracked copy. They're a user of EmC2, not its 
 `/dl/` is where the tradecraft shows. Its ~460 files are build scripts (`buildagent.ps1`,
 `do_build.ps1`), a dozen throwaway lab agents, the MCP test harness (`mcp_test1-8.ps1`), SOCKS
 tunnelers, HVNC probes, and the part I found most telling: a hand-picked LPE PoC arsenal dropped in as
-loose EXEs — `GodPotato-NET4.exe`, `JuicyPotatoNG.exe`, `PrintSpoofer.exe`, `SweetPotato.exe`,
+loose EXEs: `GodPotato-NET4.exe`, `JuicyPotatoNG.exe`, `PrintSpoofer.exe`, `SweetPotato.exe`,
 `TrustedHive_PoC.exe` and `UnwrapAsSystem.cs`. These are the real tools behind the abstract `GetSystem`
 / `LocalServiceToSystem` / `KernelExploits` plugins; the operator builds and tests them here before
 they become `.bin` modules.
@@ -419,8 +419,8 @@ Techniques backed by a recovered artifact (plugin, command handler, script or lo
 
 ## Detection
 
-**YARA (controller DLL, observed).** Eight atoms from `EmC2Client.dll` (`76d59d89…`); `$s3`/`$az`
-require `wide`:
+**YARA (controller DLL, observed).** Eight atoms from `EmC2Client.dll` (`76d59d89…`), anchored on an
+EmC2 namespace string plus two build markers; `$s3`/`$az` require `wide`:
 
 ```yara
 rule EmC2_dotnet_c2_client
@@ -440,7 +440,7 @@ rule EmC2_dotnet_c2_client
         $s4  = "transactedhollow.ps1" ascii
         $lic = "BuilderWindowLicensingChecker" ascii
     condition:
-        uint16(0) == 0x5A4D and 3 of them
+        uint16(0) == 0x5A4D and ($ns1 or $ns2) and 2 of ($s1, $s2, $s3, $az, $s4, $lic)
 }
 ```
 
@@ -517,34 +517,31 @@ starting points. On a victim the agent's `.bin` modules would drive equivalent b
 
 ## Peer cluster (not lineage)
 
-EmC2 sits in a 2026 wave of exposed modular .NET RAT-as-a-service frameworks (Server7th / Simple_C2,
-SeroC2, PureHVNC) and the emerging idea of an AI-operated C2 (`AIMARU-C2`, a PoC; BTMOB's victim-side MCP
-tooling). I established no code match with any of them. Independently, Seqrite Labs reported an
-unattributed spear-phishing wave against Ukrainian government bodies delivering **Azalea Agent 1.21.3**,
-a near-neighbour of this operator's core (**v1.21.15**). Different customer, different targets, still
+EmC2 is one of several exposed modular .NET RAT-as-a-service frameworks that surfaced through 2026. I
+checked it against the others I could find and established no code overlap, so I read it as a peer in a
+crowded market, not a descendant of any of them. Independently, Seqrite Labs reported an unattributed
+spear-phishing wave against Ukrainian government bodies delivering **Azalea Agent 1.21.3**, a
+near-neighbour of this operator's core (**v1.21.15**). Different customer, different targets, still
 MaaS: independent confirmation that the Azalea agent has more than one operator, which supports reading
 EmC2 as one customer of a commodity platform rather than a bespoke tool.
 
 ## References
 
-- **Rubrik Zero Labs, "Azalea RAT: From Stealthy Loader to Full-System Control"** — base-family
+- **Rubrik Zero Labs, "Azalea RAT: From Stealthy Loader to Full-System Control".** Base-family
   reporting; establishes Azalea as a sold MaaS controller with no MCP/AI plane in public coverage.
   <https://zerolabs.rubrik.com/blog/azalea-rat-stealthy-loader-full-system-control>
-- **Point Wild, "How a Windows Batch Script Quietly Delivered AZALEA RAT"** — second-source on the family
+- **Point Wild, "How a Windows Batch Script Quietly Delivered AZALEA RAT".** Second-source on the family
   and its commercial model, including a recovered operator panel.
   <https://www.pointwild.com/threat-intelligence/how-a-windows-batch-script-quietly-delivered-azalea-rat/>
-- **Brinztech, "New AzaleaControl RAT Emerges with Advanced Rootkit and EDR Evasion Capabilities"** —
-  third-source corroboration; the three together support "rebrand", not new family.
-  <https://www.brinztech.com/breach-alerts/brinztech-alert-new-azaleacontrol-rat-emerges-with-advanced-rootkit-and-edr-evasion-capabilities>
-- **Seqrite Labs, "From Phishing Email to Azalea Agent"** — independent in-the-wild Azalea Agent 1.21.3
+- **Seqrite Labs, "From Phishing Email to Azalea Agent".** Independent in-the-wild Azalea Agent 1.21.3
   deployment against Ukrainian government bodies; the peer-cluster evidence of multiple operators.
   <https://www.seqrite.com/blog/from-phishing-email-to-azalea-agent-uncovering-a-multi-stage-attack-on-ukrainian-government-bodies/>
-- **Zscaler ThreatLabz, 2026 Mobile Report** — BTMOB RAT's C2 returning an attacker-run MCP service for
+- **Zscaler ThreatLabz, 2026 Mobile Report.** BTMOB RAT's C2 returning an attacker-run MCP service for
   AI model/skill lookup; prior art for commodity-RAT AI tooling, on the victim side.
   <https://www.zscaler.com/blogs/security-research/threatlabz-2026-mobile-report-how-ai-reshaping-android-malware>
-- **Model Context Protocol specification** — the `tools/list` / `tools/call` JSON-RPC surface the
+- **Model Context Protocol specification.** The `tools/list` / `tools/call` JSON-RPC surface the
   embedded `McpServerHost` implements. <https://modelcontextprotocol.io>
-- **CVE-2024-38193** and **CVE-2025-62215** (CISA KEV) — two `run_privesc` keys that map to real,
+- **CVE-2024-38193** and **CVE-2025-62215** (CISA KEV). Two `run_privesc` keys that map to real,
   actively-exploited LPEs. <https://nvd.nist.gov/vuln/detail/CVE-2024-38193> ·
   <https://nvd.nist.gov/vuln/detail/CVE-2025-62215>
 - **RDAP / RIPE / ARIN** passive lookups (2026-12-25): registration and maintainer data for the hosts and
