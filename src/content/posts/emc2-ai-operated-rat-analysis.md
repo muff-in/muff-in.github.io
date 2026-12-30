@@ -24,8 +24,10 @@ couldn't find a controller-side MCP plane in any public Azalea write-up, and it 
 vendor's obfuscation, so I read it as this operator's own addition. There is prior art for commodity
 RATs touching AI, but it sits on the victim side; this sits on the operator's console, exposing
 fleet-operation tools. I call the operation **Dead Hand**, after the Soviet system built to fire with no human hand on
-the trigger: a model on the trigger, not a person at the keyboard. I use it only as a working label
-for the activity; it names no tracked group and makes no attribution claim.
+the trigger. The label is for what the controller is built to allow, a model on the trigger rather than
+a person at the keyboard, not for a confirmed AI-run intrusion: I could not establish one from what I
+recovered (see below). I use it only as a working label for the activity; it names no tracked group and
+makes no attribution claim.
 
 **The verdict.** Malicious, no question. The controller includes a ClickFix stager generator, and
 separate infrastructure tied to the operator served a Japanese-language lure ZIP. I did not recover an
@@ -200,6 +202,10 @@ Agents speak MessagePack over TLS, with an extra AES layer:
 The builder bakes the C2 endpoint into each agent via `IAgentAssemblyPatcher.InjectConfigurationString`
 (`serverHost`, `serverPort`, `agentGuid`, `buildId`, execution `Mutex`). That is how the production C2
 `172.93.215[.]222:8443`, seen in the operator's `!build:172.93.215[.]222:8443` scripts, gets embedded.
+Two hosts therefore show a `:8443` TLS C2 but play different roles: `91.92.33[.]129:8443` is the
+controller's own embedded server on the build-and-test console (the open directory), while
+`172.93.215[.]222:8443` is the separate production endpoint stamped into deployed agents. A victim would
+beacon to the latter, not the console.
 
 The agent builds didn't survive (Defender quarantined them), but their sidecars did.
 `agent_*.runtimeconfig.json` targets .NET 10 (`Microsoft.NETCore.App 10.0.0`), and `client_config.json`
@@ -207,9 +213,10 @@ confirms the port triad and exposes a `cryptoClipperPatterns` field (`null` in t
 the schema for a crypto-clipper that swaps wallet addresses on the clipboard. Separately,
 `dl/UnwrapAsSystem.cs` (class `EmC2Key`) runs inside a SYSTEM PowerShell and unwraps Chrome's app-bound
 encryption key (DPAPI machine → DPAPI user → CNG `Google Chromekey1/2` → XOR → AES-256-GCM, mirroring
-`chrome/elevation_service/elevator.cc`), so the stealer is built to beat Chrome v20 app-bound cookie
-and password protection. That fits the 275 cookies in the recovered dump, though the link between this
-helper and that dump is inferred. The wire trace `msgtap.log` (24,749 frames) is dominated by
+`chrome/elevation_service/elevator.cc`). This recovered workshop helper is built to beat Chrome v20
+app-bound cookie and password protection. Whether the deployed `Stealer` plugin actually calls it I
+could not verify, since its `.bin` wasn't recovered; the 275 cookies in the recovered dump fit app-bound
+theft, but the link between this helper and that dump is inferred. The wire trace `msgtap.log` (24,749 frames) is dominated by
 `cmd 11000`/`11010` (around 20k frames; these ids appear in the HVNC test's log filter, so medium
 confidence they're HVNC streams) and `9000–9004` (command and shell).
 
@@ -311,8 +318,9 @@ writing them; re-fetching the opendir would be active contact), so their interna
 
 `EmC2.Licensing` implements online validation (`ValidateLicenseOnlineAsync`, `ActivateLicenseAsync`,
 `GetAllowedPlans`). But the host's `license.lic` reads `EmC2-OFFLINE-RELEASE`, and the client was built
-from a decompiled path (`…\work\decomp\EmC2.Client…`) with a `BuilderWindowLicensingChecker`. So this
-operator runs a license-bypassed, cracked copy. They're a user of EmC2, not its author.
+from a decompiled path (`…\work\decomp\EmC2.Client…`) with a `BuilderWindowLicensingChecker`. So I read
+this as a license-bypassed, cracked copy (high confidence, on the offline-release license and the
+decompiled build path; I did not isolate the bypass code itself). They're a user of EmC2, not its author.
 
 ---
 
@@ -382,7 +390,8 @@ attribution leads come from:
 (NiceNIC, Cloudflare-fronted), a lookalike of the unrelated legitimate `bluedolphin.io`, with its TLS
 cert minted in the same hour as registration. It served business-themed ZIPs with Japanese filenames,
 the main one `広告運用シミュレーションテンプレート_2026.zip` ("Ad-Operation Simulation Template"), padded to
-40 MB to clear sandbox upload limits (SHA-256 `4eb69546…cfb18`). That is live, Japanese-themed
+40 MB, above the file-size cap of many automated sandboxes and scanners, so they skip it rather than
+detonate it (SHA-256 `4eb69546…cfb18`). That is live, Japanese-themed
 delivery infrastructure: it shows targeting of Japanese organizations, not any confirmed delivery or
 compromise. As noted in the summary, I did not recover any artifact showing the Japan ZIP was produced
 by the ClickFix generator, so delivery-by-ClickFix is unproven here (low confidence).
@@ -407,35 +416,35 @@ operator self-infection and falls short of a confirmed identity.
 ## MITRE ATT&CK
 
 Techniques backed by a recovered artifact (plugin, command handler, script or log), not by inference.
-The *Where* column separates victim-side implant behaviour (`agent`) from operator-side workshop or
-delivery tooling (`operator`) whose use against real victims I did not confirm. Rows citing a plugin or
-manifest entry are declared capabilities, since the encrypted `.bin` internals were not run; rows citing
-a script, log or client-side handler are observed on the recovered files. IDs are current as of ATT&CK
-v20 (the v19/v20 restructure moved tool-tampering and log-clearing to T1685 under the new Defense
-Impairment tactic).
+The *Evidence* column marks how each row is grounded: `agent (declared)` is named in the plugin
+manifest or a command handler, so a capability of the implant whose encrypted `.bin` I did not run;
+`operator (observed)` was seen directly in a recovered workshop script or controller log, i.e.
+operator-side setup rather than confirmed victim behaviour; `unconfirmed` is a capability or lure whose
+use against a real victim I could not establish. IDs are current as of ATT&CK v20 (the v19/v20
+restructure moved tool-tampering and log-clearing to T1685 under the new Defense Impairment tactic).
 
-| Tactic | Technique | Where | Evidence in EmC2 |
+| Tactic | Technique | Evidence | Grounding in EmC2 |
 |---|---|---|---|
-| Initial Access | T1566 Phishing | operator | `bluedolphin-ip[.]com` JP lure ZIPs; ClickFix lure domains (delivery method unproven) |
-| Execution | T1204.004 / .002 User Execution (ClickFix / malicious file) | agent | `winr_powershell` Win+R paste; lure ZIPs |
-| Execution | T1059.001 / .003 PowerShell / cmd | agent | stager chain; `boot.ps1`, `watch.ps1` |
-| Persistence | T1053.005 Scheduled Task | agent | `emc2agentwatch` (every 1 min) |
-| Persistence | T1098.004 SSH `authorized_keys` | agent | `installkey.ps1` operator key |
-| Priv-Esc | T1134.001 Token impersonation/theft | agent | Potato PoCs (`GodPotato`/`JuicyPotatoNG`/`PrintSpoofer`/`SweetPotato`), `GetSystem`, SeImpersonate abuse; `run_privesc` |
-| Priv-Esc | T1068 Exploitation for priv-esc | agent | `KernelExploits` (CVE-2024-26229/30088/35250); `run_privesc` CVE keys |
-| Defense Impairment | T1685 Disable or modify tools | agent | `AntivirusKiller`; Defender exclusions for `C:\emc2` |
-| Defense Impairment | T1685.005 Clear Windows event logs | agent | `LogWipe` (cmd 14500) |
-| Defense Evasion | T1014 Rootkit | agent | `Rootkit` plugin (hides proc + binary; manifest-declared, `.bin` not recovered) |
-| Defense Evasion | T1055 Process injection | agent | transacted hollow into `svchost.exe`; `InjectShellcode` |
-| Credential Access | T1003 OS credential dumping | agent | `CredentialDump` (SAM/DPAPI/DCSync) |
-| Credential Access | T1555.003 Browser credentials | agent | `UnwrapAsSystem.cs` Chrome app-bound unwrap; `Stealer` |
-| Discovery | T1046 / T1057 Network / process | agent | `NetworkScan`; MCP `list_processes` |
-| Lateral Movement | T1021.001 / T1569.002 RDP / service | agent | `HRDP`; `LateralMovement` (SCM) |
-| Collection | T1125 / T1123 Video / audio | agent | `WebcamCapture`, `RemoteAudio` |
-| C2 | T1573.001 Encrypted channel (symmetric) | agent | MsgPack+AES over TLS :8443 |
-| C2 | T1572 Protocol tunneling | operator | SOCKS tunnelers in `/dl/` (victim-side use unconfirmed) |
-| Exfiltration | T1567.004 Exfil over webhook | agent | Discord webhook / Telegram bot (`PostToDiscordAsync` / `PostToTelegramAsync`) |
-| Impact | T1496 Resource hijacking | agent | `Miner` (xmrig) |
+| Initial Access | T1566 Phishing | unconfirmed | `bluedolphin-ip[.]com` JP lure ZIPs + ClickFix lure domains establish lure infrastructure, not a proven phishing delivery |
+| Execution | T1204.004 / .002 User Execution (ClickFix / malicious file) | unconfirmed | `winr_powershell` generator feature and lure ZIPs; no victim execution recovered |
+| Execution | T1059.001 / .003 PowerShell / cmd | operator (observed) | `boot.ps1`, `watch.ps1` (workshop scripts) |
+| Persistence | T1053.005 Scheduled Task | operator (observed) | `install_watchdog.ps1` creates `emc2agentwatch` (every 1 min) |
+| Persistence | T1098.004 SSH `authorized_keys` | operator (observed) | `installkey.ps1` drops the operator key |
+| Priv-Esc | T1134.001 Token impersonation/theft | operator (observed) | Potato PoCs (`GodPotato`/`JuicyPotatoNG`/`PrintSpoofer`/`SweetPotato`) in `/dl/`; `run_privesc` MCP tool |
+| Priv-Esc | T1068 Exploitation for priv-esc | operator (observed) | `KernelExploits` PoCs (CVE-2024-26229/30088/35250) in `/dl/`; `run_privesc` CVE keys |
+| Defense Impairment | T1685 Disable or modify tools | agent (declared) | `AntivirusKiller` plugin; `C:\emc2` Defender exclusion added by the operator `setup.ps1` |
+| Defense Impairment | T1685.005 Clear Windows event logs | agent (declared) | `LogWipe` command handler (cmd 14500) |
+| Defense Evasion | T1014 Rootkit | agent (declared) | `Rootkit` plugin (manifest-declared, `.bin` not recovered) |
+| Defense Evasion | T1055 Process injection | agent (declared) | `InjectShellcode` plugin; `transactedhollow.ps1` is a workshop helper |
+| Credential Access | T1003 OS credential dumping | agent (declared) | `CredentialDump` plugin (SAM/DPAPI/DCSync) |
+| Credential Access | T1555.003 Browser credentials | operator (observed) | `UnwrapAsSystem.cs` Chrome app-bound unwrap (workshop helper); the `Stealer` plugin is declared but its use of the helper is unverified |
+| Discovery | T1046 / T1057 Network / process | agent (declared) | `NetworkScan` plugin; MCP `list_processes` |
+| Lateral Movement | T1021.001 / T1569.002 RDP / service | agent (declared) | `HRDP`, `LateralMovement` (SCM) plugins |
+| Collection | T1125 / T1123 Video / audio | agent (declared) | `WebcamCapture`, `RemoteAudio` plugins |
+| C2 | T1573.001 Encrypted channel (symmetric) | agent (declared) | MsgPack+AES over TLS, from the build config |
+| C2 | T1572 Protocol tunneling | operator (observed) | SOCKS tunnelers in `/dl/` |
+| Exfiltration | T1567.004 Exfil over webhook | agent (declared) | Discord webhook / Telegram bot (`PostToDiscordAsync` / `PostToTelegramAsync`) |
+| Impact | T1496 Resource hijacking | agent (declared) | `Miner` plugin (xmrig) |
 
 ## Detection
 
@@ -449,7 +458,7 @@ rule EmC2_dotnet_c2_client
         description = "EmC2 .NET/WPF C2 client (controller)"
         author = "Navneet Raj"
         reference = "hxxp://91.92.33[.]129:8080/"
-        tlp = "WHITE"
+        tlp = "CLEAR"
     strings:
         $ns1 = "EmC2.Client.Mcp.McpServerHost" ascii
         $ns2 = "EmC2.Client.Core.Services.Builder" ascii
@@ -473,72 +482,81 @@ starting points. On a victim the agent's `.bin` modules would drive equivalent b
 - **Scheduled task `emc2agentwatch`** running every minute (observed: `install_watchdog.ps1`). Hunt
   `schtasks`/Task Scheduler creates with a 1-minute trigger launching from `C:\emc2\` or `C:\agents\`.
 - **Defender tampering** (observed: `setup.ps1`): exclusion paths added for `C:\emc2`, `EmC2Client.exe`
-  and `.bin`, i.e. `Add-MpPreference -ExclusionPath`. Alert on exclusion adds covering a whole drive-root
-  folder or by extension.
+  and `.bin`. The durable signal is the exclusion itself in Windows Defender Operational **event 5007**
+  (settings changed), which fires however the exclusion is set, including from inside a script.
+  `Add-MpPreference -ExclusionPath` on a command line, or in PowerShell Script Block Logging (**4104**),
+  catches only the direct-command path and misses `powershell -File setup.ps1`.
 - **RDP port move to 1337** (observed: `lab_rdp1337.ps1`): `PortNumber` under the RDP-Tcp registry key
   changed off 3389, plus a firewall rule named "EmC2 RDP 1337".
 - **SSH key drop** (observed: `installkey.ps1`): writes to `authorized_keys` /
   `administrators_authorized_keys` and enables `sshd` on a workstation that didn't run it before.
-- **Loopback MCP** (observed on the console box, inferred on victims): an unauthenticated `POST /mcp`
-  JSON-RPC listener on `127.0.0.1:<ephemeral>` with a `GET /health` sibling. On an operator console this
-  is the AI control plane; on a normal endpoint it has no business existing.
+- **Loopback MCP on an operator workstation** (operator-side only): an unauthenticated `POST /mcp`
+  JSON-RPC listener on `127.0.0.1:<ephemeral>` with a `GET /health` sibling, bound by `EmC2Client`. I
+  only saw this on the controller and have no evidence infected endpoints run it, so treat it as a hunt
+  for the operator's own console, not victim-side detection. Loopback MCP is also exposed by legitimate
+  local AI and developer tools, so it is not malicious on its own: pair it with the `EmC2Client` process,
+  the `C:\emc2` path or the `9922` autotest sink before alerting.
 
 **One worked through to a full Sigma rule.** The Defender-exclusion case is the most portable, because
-the write lands in logged process telemetry. The other items follow the same shape:
+the exclusion lands in the Windows Defender Operational log (event 5007) regardless of how it was set, so
+the rule does not depend on catching the command line. The other items follow the same shape:
 
 ```yaml
-title: EmC2 operator-host setup — Defender exclusion add for agent paths
+title: EmC2 operator-host setup — Defender exclusion for agent paths
 id: b7f3e2a1-9c4d-4e6a-8f12-3d5a7c9e1b04
 status: experimental
 description: >
-  Add-MpPreference exclusion for the EmC2 install directory and artifacts, matching the operator
-  setup.ps1 recovered from the open directory. Hunt candidate, not validated against production telemetry.
+  Windows Defender exclusion covering the EmC2 install directory or artifacts, matching the operator
+  setup.ps1 recovered from the open directory. Event 5007 fires however the exclusion is set (script,
+  command line or API), so it does not miss `powershell -File setup.ps1`. Hunt candidate, not validated.
 author: Navneet Raj
 date: 2026/12/30
 references:
   - hxxp://91.92.33[.]129:8080/
 logsource:
-  category: process_creation
   product: windows
+  service: windows-defender
 detection:
-  selection_cmd:
-    CommandLine|contains|all:
-      - 'Add-MpPreference'
-      - 'ExclusionPath'
+  selection:
+    EventID: 5007
+    New Value|contains: '\Exclusions\Paths'
   selection_marker:
-    CommandLine|contains:
-      - '\emc2'
+    New Value|contains:
+      - 'emc2'
       - 'EmC2Client'
-  condition: selection_cmd and selection_marker
+  condition: selection and selection_marker
 fields:
-  - Image
-  - CommandLine
-  - ParentImage
+  - New Value
+  - Old Value
 falsepositives:
   - Legitimate administrative AV-exclusion management
 level: medium
 ```
 
-**Event sources for the rest.** Scheduled task `emc2agentwatch`: Security 4698 (task created), or
-Windows Defender Operational 5007 (settings changed) as an alternative anchor for the exclusion; the RDP
+**Event sources for the rest.** Scheduled task `emc2agentwatch`: Security 4698 (task created). The RDP
 `PortNumber` move off 3389 and the firewall rule show up in Sysmon 13 (registry set) and 4657; the SSH-key
-drop and `sshd` enable in Sysmon 1 / Security 4688 with command-line auditing.
+drop and `sshd` enable in Sysmon 1 / Security 4688 with command-line auditing. For the direct-command
+path of any of these, PowerShell Script Block Logging (4104) captures the script body even when
+process-creation logs only `-File <script>`.
 
 **Limitation.** Every item here derives from operator-side setup scripts. On a victim the agent `.bin`
 modules perform equivalent actions through API calls that need not spawn these command lines, so the
 rules catch the manual/operator-setup path, not necessarily the packed agent.
 
-## Execution flow
+## Reconstructed infection chain (based on recovered capabilities)
 
-**Infection chain (victim side):**
+This chain is reconstructed from the stager definitions, workshop scripts and agent config I recovered,
+not from a captured victim infection. I did not recover a victim-pasted command or any telemetry from an
+infected host, so read the delivery steps as what the toolkit is built to do, not as a documented
+timeline. Confidence is tagged per step.
 
-1. ClickFix fake-verification lure (`imnotabotcheck[.]com` / `githublabs[.]com`)
-2. Victim pastes the PowerShell one-liner via Win+R
-3. `stage1` → AMSI patch → `stage2`
-4. Transacted hollowing into `svchost.exe`
-5. EmC2 agent (.NET, obfuscated) executes
-6. Agent beacons to the production C2 `172.93.215[.]222:8443` (MessagePack + AES over TLS)
-7. Stealer loot is pushed to a Discord/Telegram webhook and the C2
+1. ClickFix fake-verification lure (`imnotabotcheck[.]com` / `githublabs[.]com`) — *unconfirmed delivery* (lure domains from the stager definitions; no artifact links them to the Japan ZIP)
+2. Victim pastes the PowerShell one-liner via Win+R — *unconfirmed* (no victim-pasted command recovered; this is the ClickFix generator's intended flow)
+3. `stage1` → AMSI patch → `stage2` — *reconstructed from the stager definitions*
+4. Transacted hollowing into `svchost.exe` — *capability observed in the workshop* (`transactedhollow.ps1`); victim-side use reconstructed
+5. EmC2 agent (.NET, obfuscated) executes — *reconstructed*
+6. Agent beacons to the production C2 `172.93.215[.]222:8443` (MessagePack + AES over TLS) — *endpoint observed in the build config*
+7. Stealer loot is pushed to a Discord/Telegram webhook and the C2 — *declared agent capability*
 
 **Control plane (operator side):** an AI/LLM agent calls MCP tools on `EmC2.Client.Mcp.McpServerHost`, which runs inside the `EmC2Client` console at `91.92.33[.]129` and tasks the same production C2 that the agents beacon to.
 
@@ -583,8 +601,9 @@ rules catch the manual/operator-setup path, not necessarily the packed agent.
 ## Peer cluster (not lineage)
 
 EmC2 is one of several exposed modular .NET RAT-as-a-service frameworks that surfaced through 2026. I
-checked it against the others I could find and established no code overlap, so I read it as a peer in a
-crowded market, not a descendant of any of them. Independently, Seqrite Labs reported an unattributed
+compared its decompiled type and namespace layout against the other exposed frameworks I could find and
+saw no shared code or build lineage, so I read it as a peer in a crowded market, not a descendant of any
+of them. Independently, Seqrite Labs reported an unattributed
 spear-phishing wave against Ukrainian government bodies delivering **Azalea Agent 1.21.3**, a
 near-neighbour of this operator's core (**v1.21.15**). Different customer, different targets, still
 MaaS: independent confirmation that the Azalea agent has more than one operator, which supports reading
