@@ -169,9 +169,13 @@ ToolDef("start_listener","Start (or add) an EMC2 C2 listener endpoint.", lport r
 ```
 
 `run_privesc` lists escalation keys that aren't all in the plugin manifest, including recent,
-actively-exploited LPEs. `CVE-2024-38193` (AFD WinSock) and `CVE-2025-62215` (Windows Kernel race, on
-CISA KEV since Nov 2025) are confirmed real; `CVE-2026-40369` and `CVE-2026-81963` are EmC2's internal
-identifiers and I couldn't verify them against a public CVE database.
+actively-exploited LPEs. All four resolve to published Microsoft CVEs: `CVE-2024-38193` (AFD WinSock)
+and `CVE-2025-62215` (Windows Kernel race, on CISA KEV since Nov 2025), plus `CVE-2026-40369` (Windows
+Kernel elevation of privilege, May 2026 Patch Tuesday) and `CVE-2026-81963` (Windows Update Stack
+elevation of privilege, added to CISA KEV in September 2026). Their presence in the `run_privesc` schema
+shows the controller references these CVEs; it is not evidence that matching exploit code was recovered
+or executed. The only privilege-escalation PoCs actually present in `/dl/` are the older `KernelExploits`
+set (`CVE-2024-26229` / `30088` / `35250`).
 
 **Prior art, and what's actually new.** The idea of a commodity RAT touching AI isn't itself new. In
 December 2026 Zscaler ThreatLabz reported a **BTMOB** (Android MaaS RAT) sample whose C2 hands back the
@@ -386,12 +390,13 @@ attribution leads come from:
 - **Operator origin:** the console repeatedly connects from `45.141.235[.]151` (Amsterdam, NL), a VPN or
   jump host.
 
-**A live campaign aimed at Japan.** The delivery host `bluedolphin-ip[.]com` was registered 2026-11-29
+**Lure infrastructure aimed at Japan.** The delivery host `bluedolphin-ip[.]com` was registered 2026-11-29
 (NiceNIC, Cloudflare-fronted), a lookalike of the unrelated legitimate `bluedolphin.io`, with its TLS
 cert minted in the same hour as registration. It served business-themed ZIPs with Japanese filenames,
 the main one `広告運用シミュレーションテンプレート_2026.zip` ("Ad-Operation Simulation Template"), padded to
-40 MB, above the file-size cap of many automated sandboxes and scanners, so they skip it rather than
-detonate it (SHA-256 `4eb69546…cfb18`). That is live, Japanese-themed
+40 MB (SHA-256 `4eb69546…cfb18`). That size sits above the file-size cap of many automated sandboxes and
+scanners, which would make them skip it rather than detonate it; whether the padding is deliberate
+sandbox evasion or just a bloated installer I can't tell from the file alone. That is live, Japanese-themed
 delivery infrastructure: it shows targeting of Japanese organizations, not any confirmed delivery or
 compromise. As noted in the summary, I did not recover any artifact showing the Japan ZIP was produced
 by the ClickFix generator, so delivery-by-ClickFix is unproven here (low confidence).
@@ -418,31 +423,32 @@ operator self-infection and falls short of a confirmed identity.
 Techniques backed by a recovered artifact (plugin, command handler, script or log), not by inference.
 The *Evidence* column marks how each row is grounded: `agent (declared)` is named in the plugin
 manifest or a command handler, so a capability of the implant whose encrypted `.bin` I did not run;
-`operator (observed)` was seen directly in a recovered workshop script or controller log, i.e.
-operator-side setup rather than confirmed victim behaviour; `unconfirmed` is a capability or lure whose
-use against a real victim I could not establish. IDs are current as of ATT&CK v20 (the v19/v20
-restructure moved tool-tampering and log-clearing to T1685 under the new Defense Impairment tactic).
+`operator (artifact)` means a recovered workshop script, tool or PoC binary, i.e. operator-side tooling
+rather than proof the technique ran against a victim; `unconfirmed` is a capability or lure whose
+use against a real victim I could not establish. None of the rows below is backed by victim-execution
+logs. IDs are current as of ATT&CK v20.2 (the v19/v20 restructure moved tool-tampering and log-clearing
+to T1685 under the new Defense Impairment tactic).
 
 | Tactic | Technique | Evidence | Grounding in EmC2 |
 |---|---|---|---|
 | Initial Access | T1566 Phishing | unconfirmed | `bluedolphin-ip[.]com` JP lure ZIPs + ClickFix lure domains establish lure infrastructure, not a proven phishing delivery |
 | Execution | T1204.004 / .002 User Execution (ClickFix / malicious file) | unconfirmed | `winr_powershell` generator feature and lure ZIPs; no victim execution recovered |
-| Execution | T1059.001 / .003 PowerShell / cmd | operator (observed) | `boot.ps1`, `watch.ps1` (workshop scripts) |
-| Persistence | T1053.005 Scheduled Task | operator (observed) | `install_watchdog.ps1` creates `emc2agentwatch` (every 1 min) |
-| Persistence | T1098.004 SSH `authorized_keys` | operator (observed) | `installkey.ps1` drops the operator key |
-| Priv-Esc | T1134.001 Token impersonation/theft | operator (observed) | Potato PoCs (`GodPotato`/`JuicyPotatoNG`/`PrintSpoofer`/`SweetPotato`) in `/dl/`; `run_privesc` MCP tool |
-| Priv-Esc | T1068 Exploitation for priv-esc | operator (observed) | `KernelExploits` PoCs (CVE-2024-26229/30088/35250) in `/dl/`; `run_privesc` CVE keys |
+| Execution | T1059.001 / .003 PowerShell / cmd | operator (artifact) | `boot.ps1`, `watch.ps1` (workshop scripts) |
+| Persistence | T1053.005 Scheduled Task | operator (artifact) | `install_watchdog.ps1` creates `emc2agentwatch` (every 1 min) |
+| Persistence | T1098.004 SSH `authorized_keys` (by analogy) | operator (artifact) | `installkey.ps1` drops the operator key into Windows OpenSSH; ATT&CK scopes T1098.004 to Linux/macOS/ESXi/cloud, not Windows, so this is an analogous mapping |
+| Priv-Esc | T1134.001 Token impersonation/theft | operator (artifact) | Potato PoCs (`GodPotato`/`JuicyPotatoNG`/`PrintSpoofer`/`SweetPotato`) in `/dl/`; `run_privesc` MCP tool |
+| Priv-Esc | T1068 Exploitation for priv-esc | operator (artifact) | `KernelExploits` PoCs (CVE-2024-26229/30088/35250) in `/dl/`; `run_privesc` CVE keys |
 | Defense Impairment | T1685 Disable or modify tools | agent (declared) | `AntivirusKiller` plugin; `C:\emc2` Defender exclusion added by the operator `setup.ps1` |
 | Defense Impairment | T1685.005 Clear Windows event logs | agent (declared) | `LogWipe` command handler (cmd 14500) |
 | Defense Evasion | T1014 Rootkit | agent (declared) | `Rootkit` plugin (manifest-declared, `.bin` not recovered) |
 | Defense Evasion | T1055 Process injection | agent (declared) | `InjectShellcode` plugin; `transactedhollow.ps1` is a workshop helper |
 | Credential Access | T1003 OS credential dumping | agent (declared) | `CredentialDump` plugin (SAM/DPAPI/DCSync) |
-| Credential Access | T1555.003 Browser credentials | operator (observed) | `UnwrapAsSystem.cs` Chrome app-bound unwrap (workshop helper); the `Stealer` plugin is declared but its use of the helper is unverified |
+| Credential Access | T1555.003 Browser credentials | operator (artifact) | `UnwrapAsSystem.cs` Chrome app-bound unwrap (workshop helper); the `Stealer` plugin is declared but its use of the helper is unverified |
 | Discovery | T1046 / T1057 Network / process | agent (declared) | `NetworkScan` plugin; MCP `list_processes` |
 | Lateral Movement | T1021.001 / T1569.002 RDP / service | agent (declared) | `HRDP`, `LateralMovement` (SCM) plugins |
 | Collection | T1125 / T1123 Video / audio | agent (declared) | `WebcamCapture`, `RemoteAudio` plugins |
 | C2 | T1573.001 Encrypted channel (symmetric) | agent (declared) | MsgPack+AES over TLS, from the build config |
-| C2 | T1572 Protocol tunneling | operator (observed) | SOCKS tunnelers in `/dl/` |
+| C2 | T1572 Protocol tunneling | operator (artifact) | SOCKS tunnelers in `/dl/` |
 | Exfiltration | T1567.004 Exfil over webhook | agent (declared) | Discord webhook / Telegram bot (`PostToDiscordAsync` / `PostToTelegramAsync`) |
 | Impact | T1496 Resource hijacking | agent (declared) | `Miner` plugin (xmrig) |
 
@@ -515,19 +521,19 @@ references:
   - hxxp://91.92.33[.]129:8080/
 logsource:
   product: windows
-  service: windows-defender
+  service: windefend
 detection:
   selection:
     EventID: 5007
-    New Value|contains: '\Exclusions\Paths'
+    NewValue|contains: '\Exclusions\Paths'
   selection_marker:
-    New Value|contains:
+    NewValue|contains:
       - 'emc2'
       - 'EmC2Client'
   condition: selection and selection_marker
 fields:
-  - New Value
-  - Old Value
+  - NewValue
+  - OldValue
 falsepositives:
   - Legitimate administrative AV-exclusion management
 level: medium
