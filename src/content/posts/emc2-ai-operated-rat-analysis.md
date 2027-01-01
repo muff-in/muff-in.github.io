@@ -1,5 +1,5 @@
 ---
-title: "Dead Hand: an AI-operated Azalea RAT, pulled off its own open build server"
+title: "Dead Hand: an AI-operable Azalea RAT, pulled off its own open build server"
 pubDatetime: 2026-12-26T00:00:00Z
 description: "A static teardown of EmC2, one operator's rebrand of the commercial Azalea RAT / AzaleaControl MaaS, recovered from its own exposed build server. The part I hadn't seen before: a controller-side MCP server that exposes fleet-operation tools to an AI model. Dead Hand is my working label for this activity."
 tags: ["malware-analysis","dotnet","rat","c2","clickfix","mcp","threat-hunting"]
@@ -113,7 +113,7 @@ against the client's own `dlg.txt` startup log, resolve to:
 
 ---
 
-## The MCP control plane: an AI-operated RAT
+## The MCP control plane: an AI-operable RAT
 
 The thing that kept me digging lives in `EmC2.Client.Mcp.McpServerHost`: a hand-rolled JSON-RPC MCP
 server. This namespace has no counterpart in any public Azalea write-up. Its code carries none of the
@@ -145,14 +145,17 @@ It exposes **13 agent-control tools** to an external LLM:
 *`ToolRunCommand → RawAgentCommandAsync`: an MCP tool that runs an operator-supplied command on a chosen victim.*
 
 The transport is a loopback-only `HttpListener` JSON-RPC endpoint
-(`httpListener.Prefixes.Add("http://127.0.0.1:<ephemeral>/")`, route `POST /mcp`, `GET /health`), with
+(`httpListener.Prefixes.Add("http://127.0.0.1:" + port + "/")`, route `POST /mcp`, `GET /health`).
+`PickPort()` tries a hard-coded default of **39711** first and only falls back to a random loopback port
+if that bind fails. There is
 no authentication check in `HandleContextAsync` and no OpenAI or Anthropic SDK embedded. The model runs
 as a separate local MCP client on the console box (or over a tunnel) and connects in; it isn't exposed
-to the network. In plain terms: the architecture lets the operator point an AI agent at EmC2 and have it drive the
-intrusion on its own. Whether that was done against a real victim fleet is a separate question (below).
+to the network. In plain terms: the architecture lets the operator point an AI agent at EmC2 and have it
+task agents through these tools without a person at the keyboard. Whether that was done against a real victim fleet is a separate question (below).
 
 `BuildTools()` registers the tools with the exact natural-language descriptions and JSON schemas the
-model receives, decompiled verbatim:
+model receives. Abridged from the decompiled source; the description strings are verbatim, the
+argument layout and the trailing comment are mine:
 
 ```csharp
 ToolDef("list_agents",  "List C2 agents (implants) known to EMC2. Returns id, hostname, username, os, arch, status, ip, last_seen.", ...);
@@ -182,15 +185,20 @@ December 2026 Zscaler ThreatLabz reported a **BTMOB** (Android MaaS RAT) sample 
 address of an attacker-run MCP service, which the implant then queries for available AI models and
 skills. But that is AI tooling on the *victim/agent* side. What I haven't seen before is the MCP server
 on the *controller*, on a deployed Windows commodity RAT, exposing fleet-operation tools so a model can
-run the intrusion end to end. Earlier public work like `AIMARU-C2` is a proof-of-concept, not a
-deployed build. Whether a real victim fleet was ever driven this way is a separate question I can't
+list, task, escalate and pull files from agents on its own. The closest public work I found, Vectra AI's MCP-based agentic C2 research (arXiv 2511.15998), is a
+research design, not a deployed criminal build. Whether a real victim fleet was ever driven this way is a separate question I can't
 settle from what I recovered (see *Infrastructure and attribution*).
 
-The `dlg*.txt` debug logs (rotated, enabled by `debug.flag`) happened to capture the operator's
-AI-driven sessions alongside hundreds of machine-generated `probe_*/lab_*/ui_*/cq_*.ps1` scripts. One
-of them is direct evidence the plane was exercised, not just present: `agentlist.ps1` POSTs
-`tools/call → list_agents` to `hxxp://127.0.0[.]1:39711/mcp` with no auth header and writes the active
-agents to `mcp_agents_out.txt`.
+The `dlg*.txt` debug logs (rotated, enabled by `debug.flag`) reference hundreds of
+machine-generated `probe_*/lab_*/ui_*/cq_*.ps1` scripts from the operator's sessions. One script in
+`/dl/` shows the operator scripting against the plane, not just shipping it: `agentlist.ps1` POSTs
+`tools/call → list_agents` to `hxxp://127.0.0[.]1:39711/mcp` (the default port above) with no auth
+header and writes the active agents to `C:\emc2\mcp_agents_out.txt`. I did not recover that output
+file, so this shows the client was written to call the plane, not what it returned.
+
+The same logs also record the operator pulling AI system-prompt files (`CLAUDE.md`, `haiku5.5.md`,
+`Gemini-4-Argon.md`) from gofile, next to vx-underground material. That fits an operator who works
+through AI agents, but it is interest in AI tooling, not proof a model drove a real intrusion.
 
 ---
 
@@ -347,10 +355,12 @@ they become `.bin` modules.
   the opendir, writes it to `C:\emc2\autotest.flag`, and the client's `RunAutoTest*` code executes it
   (`!build:…`, `!useagent:lab`, `!socks:1089`, `!stream:HVNC`), returning results to the `:9922` sink.
   `watch.ps1` polls `…:8080/task.txt` every 2 s and `iex`es any change. A captured stack trace carries a
-  build path, `C:\Users\Administrator\Desktop\working\conv-12\work\decomp\…`, a numbered
-  AI-conversation working directory that held the decompiled source the operator rebuilt.
+  build path, `C:\Users\Administrator\Desktop\working\conv-12\work\decomp\…`, which I read
+  (inference, medium confidence) as a numbered AI-conversation working directory holding the decompiled
+  source the operator rebuilt.
 - **OPSEC failures left on the dir:** the C2 TLS private key `emc2-server.pfx`, debug symbols
-  `EmC2Client.pdb`, the operator SSH key, live stolen cookies (`Stealer_Cookies_20261210_081650.csv`),
+  `EmC2Client.pdb`, the operator SSH key, a stealer cookie export (`Stealer_Cookies_20261210_081650.csv`, provenance
+  unproven, see the caveat below),
   and the agent database.
 
 `boot.ps1`/`boot.cmd` on the dir are the operator's own install/autotest harness (they fetch
@@ -369,18 +379,21 @@ operator-side artifacts.
 |---|---|---|
 | Build / control console | `91.92.33[.]129` (open-dir :8080) | DEDIK Services · AS207043 · DE |
 | Operator access + panel | `45.141.235[.]151:1337`, `93.152.220[.]184` (`main./easy.maxxxxx[.]co`) | DEDIK Services · AS207043 · NL |
-| Production agent C2 | `172.93.215[.]222:8443` | DataWagon · AS27176 · US (*bulletproof*) |
+| Production agent C2 | `172.93.215[.]222:8443` | DataWagon · AS27176 · US (reputed bulletproof) |
 | Delivery / lure | `bluedolphin-ip[.]com` → `185.19.40[.]216` | 1337 Services GmbH · AS210558 |
 
 The production C2 sits in DataWagon's `172.93.215[.]0/24`, whose sibling `172.93.215[.]118` is an
-independently confirmed C2/botnet (16 TI sources, last seen 2026-12-21). `.222` itself is still clean in
+independently confirmed C2/botnet (16 TI sources, last seen 2026-12-21). `.118` also exposed its own
+open directory on `:8088` (573 entries, urlscan 2026-12-15): a Linux `/tmp` staging box for a
+SQLi/database-exfil operation with no EmC2, lure or cert marker, so I treat it as a possible separate
+tenant of the same hoster, not as operator infrastructure (low). `.222` itself is still clean in
 reputation, which fits a fresh node; it never appears in the logs because it's baked into builds via the
 `!build:` default, not typed by hand. None of these hosts share a `/24`. What ties them to one operator
 is reuse: DEDIK across the DE build box and the NL access/panel, a shared RIPE maintainer
 (`mnt-bg-eurocrypt-1`), and the "MaxMine" persona running through `maxxxxx[.]co` and `maxxminer-*.exe`.
 That is correlation, not `/24` membership.
 
-The `dlg*.txt` logs show the operator's AI agent ingesting stolen stealer databases and running SQL over
+The `dlg*.txt` logs show the operator's AI agent ingesting stealer databases and running SQL over
 them, and at least one ingested dump is the operator's own test machine, which is where the
 attribution leads come from:
 
@@ -410,9 +423,9 @@ by the ClickFix generator, so delivery-by-ClickFix is unproven here (low confide
 > real-world footprint could be larger than what I recovered, and I treat the victim count and
 > provenance as unproven throughout.
 
-On attribution: `testuotojas` (Lithuanian) plus the DEDIK RIPE admin name *"HRAMCOVS EDUARDS"* (a Baltic
-name) point loosely at a Baltic-region operator, but the RIPE name is a provider/registrant contact and
-may be DEDIK-side, and a single username is a thin language tell. I put Baltic-region origin at
+On attribution: `testuotojas` (Lithuanian) plus a Baltic-looking personal name in the RIPE admin contact for the
+NL access host point loosely at a Baltic-region operator, but that contact is a provider/registrant record
+that may be DEDIK-side (I am not naming the person), and a single username is a thin language tell. I put Baltic-region origin at
 **low-medium** confidence. The whole attribution ("the EmC2/MaxMine operator") rests on an apparent
 operator self-infection and falls short of a confirmed identity.
 
@@ -497,7 +510,7 @@ starting points. On a victim the agent's `.bin` modules would drive equivalent b
 - **SSH key drop** (observed: `installkey.ps1`): writes to `authorized_keys` /
   `administrators_authorized_keys` and enables `sshd` on a workstation that didn't run it before.
 - **Loopback MCP on an operator workstation** (operator-side only): an unauthenticated `POST /mcp`
-  JSON-RPC listener on `127.0.0.1:<ephemeral>` with a `GET /health` sibling, bound by `EmC2Client`. I
+  JSON-RPC listener on `127.0.0.1:39711` (random loopback port if that bind fails) with a `GET /health` sibling, bound by `EmC2Client`. I
   only saw this on the controller and have no evidence infected endpoints run it, so treat it as a hunt
   for the operator's own console, not victim-side detection. Loopback MCP is also exposed by legitimate
   local AI and developer tools, so it is not malicious on its own: pair it with the `EmC2Client` process,
@@ -508,7 +521,7 @@ the exclusion lands in the Windows Defender Operational log (event 5007) regardl
 the rule does not depend on catching the command line. The other items follow the same shape:
 
 ```yaml
-title: EmC2 operator-host setup — Defender exclusion for agent paths
+title: EmC2 operator-host setup: Defender exclusion for agent paths
 id: b7f3e2a1-9c4d-4e6a-8f12-3d5a7c9e1b04
 status: experimental
 description: >
@@ -556,13 +569,13 @@ not from a captured victim infection. I did not recover a victim-pasted command 
 infected host, so read the delivery steps as what the toolkit is built to do, not as a documented
 timeline. Confidence is tagged per step.
 
-1. ClickFix fake-verification lure (`imnotabotcheck[.]com` / `githublabs[.]com`) — *unconfirmed delivery* (lure domains from the stager definitions; no artifact links them to the Japan ZIP)
-2. Victim pastes the PowerShell one-liner via Win+R — *unconfirmed* (no victim-pasted command recovered; this is the ClickFix generator's intended flow)
-3. `stage1` → AMSI patch → `stage2` — *reconstructed from the stager definitions*
-4. Transacted hollowing into `svchost.exe` — *capability observed in the workshop* (`transactedhollow.ps1`); victim-side use reconstructed
-5. EmC2 agent (.NET, obfuscated) executes — *reconstructed*
-6. Agent beacons to the production C2 `172.93.215[.]222:8443` (MessagePack + AES over TLS) — *endpoint observed in the build config*
-7. Stealer loot is pushed to a Discord/Telegram webhook and the C2 — *declared agent capability*
+1. ClickFix fake-verification lure (`imnotabotcheck[.]com` / `githublabs[.]com`): *unconfirmed delivery* (lure domains from the stager definitions; no artifact links them to the Japan ZIP)
+2. Victim pastes the PowerShell one-liner via Win+R: *unconfirmed* (no victim-pasted command recovered; this is the ClickFix generator's intended flow)
+3. `stage1` → AMSI patch → `stage2`: *reconstructed from the stager definitions*
+4. Transacted hollowing into `svchost.exe`: *capability observed in the workshop* (`transactedhollow.ps1`); victim-side use reconstructed
+5. EmC2 agent (.NET, obfuscated) executes: *reconstructed*
+6. Agent beacons to the production C2 `172.93.215[.]222:8443` (MessagePack + AES over TLS): *endpoint observed in the build config*
+7. Stealer loot is pushed to a Discord/Telegram webhook and the C2: *declared agent capability*
 
 **Control plane (operator side):** an AI/LLM agent calls MCP tools on `EmC2.Client.Mcp.McpServerHost`, which runs inside the `EmC2Client` console at `91.92.33[.]129` and tasks the same production C2 that the agents beacon to.
 
@@ -572,12 +585,12 @@ timeline. Confidence is tagged per step.
 |---|---|
 | `76d59d89e7d212b982e9d1a56e3262cfae6055e0b91af25d289856a327945566` | `EmC2Client.dll` (MVID `a1125387-…`) |
 | `4eb69546fb933d1116eb9ea3966ab7d04b963b2011e2f8d3e66a902ee95cfb18` | JP lure ZIP `広告運用シミュレーションテンプレート_2026.zip` (40,814,067 B) |
-| `004b99221d8ec37cb5bd58cc4242b8c9130ed459e035d7238805a07be6bbecc1` | ELF Mirai/Gafgyt/Hajime to same IP (VT 34/69; link to operator unproven) |
+| `004b99221d8ec37cb5bd58cc4242b8c9130ed459e035d7238805a07be6bbecc1` | ELF Mirai/Gafgyt/Hajime communicating with `91.92.33[.]129` (VT 34/69; link to operator unproven) |
 
 ## Key indicators (defanged)
 
 - **Build/control:** `91.92.33[.]129` ports 8080 (opendir), 8443 (TLS C2, CN `WIN-PNVD3SAON7A`), 9922
-  (telemetry sink), 58321, 1337 (RDP), 2222.
+  (telemetry sink), 58321, 1337 (RDP), 2222 (additional listener, service unconfirmed).
 - **Production C2:** `172.93.215[.]222:8443` (DataWagon, US); sibling `172.93.215[.]118`.
 - **Delivery:** `imnotabotcheck[.]com`, `githublabs[.]com`, `bluedolphin-ip[.]com` → `185.19.40[.]216`.
 - **Vendor/crypter:** `azaleacontrol[.]biz`, `2cme.tpyrcorex[.]com` ("xerocrypt" reversed), vendor Tor
@@ -611,7 +624,8 @@ compared its decompiled type and namespace layout against the other exposed fram
 saw no shared code or build lineage, so I read it as a peer in a crowded market, not a descendant of any
 of them. Independently, Seqrite Labs reported an unattributed
 spear-phishing wave against Ukrainian government bodies delivering **Azalea Agent 1.21.3**, a
-near-neighbour of this operator's core (**v1.21.15**). Different customer, different targets, still
+near-neighbour of this operator's agent core (**v1.21.15** in the plugin manifest; the `V1.13.3` in the
+pack URIs is the controller client's version, not the agent's). Different customer, different targets, still
 MaaS: independent confirmation that the Azalea agent has more than one operator, which supports reading
 EmC2 as one customer of a commodity platform rather than a bespoke tool.
 
@@ -631,8 +645,12 @@ EmC2 as one customer of a commodity platform rather than a bespoke tool.
   <https://www.zscaler.com/blogs/security-research/threatlabz-2026-mobile-report-how-ai-reshaping-android-malware>
 - **Model Context Protocol specification.** The `tools/list` / `tools/call` JSON-RPC surface the
   embedded `McpServerHost` implements. <https://modelcontextprotocol.io>
-- **CVE-2024-38193** and **CVE-2025-62215** (CISA KEV). Two `run_privesc` keys that map to real,
-  actively-exploited LPEs. <https://nvd.nist.gov/vuln/detail/CVE-2024-38193> ·
-  <https://nvd.nist.gov/vuln/detail/CVE-2025-62215>
+- **CVE-2024-38193**, **CVE-2025-62215**, **CVE-2026-40369**, **CVE-2026-81963**. The four `run_privesc`
+  keys not in the plugin manifest. <https://nvd.nist.gov/vuln/detail/CVE-2024-38193> ·
+  <https://nvd.nist.gov/vuln/detail/CVE-2025-62215> · <https://nvd.nist.gov/vuln/detail/CVE-2026-40369> ·
+  <https://nvd.nist.gov/vuln/detail/CVE-2026-81963>
+- **Janjusevic, Baron Garcia, Kazerounian (Vectra AI), "Hiding in the AI Traffic: Abusing MCP for
+  LLM-Powered Agentic Red Teaming".** Research design for MCP-based C2; the nearest public prior art on
+  the operator side. <https://arxiv.org/abs/2511.15998>
 - **RDAP / RIPE / ARIN** passive lookups (2026-12-25): registration and maintainer data for the hosts and
   domains above; these identify registrants and hosters, not the operator.

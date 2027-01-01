@@ -66,4 +66,4 @@ list. Confidence is per row. Treat all network infrastructure as potentially liv
 - `maxxmine` / `maxxxx` ("MaxMine"); emails `maxxmine@proton[.]me`, `jokiestpunt@proton[.]me`.
 - `testuotojas` (Lithuanian for "tester") on the operator's own test box.
 - Build artifact `maxxminer-20261128-085917-9ae5.exe`.
-- DEDIK RIPE maintainer `mnt-bg-eurocrypt-1`; registrant admin name `HRAMCOVS EDUARDS` (provider/registrant-side, not an operator identification).
+- DEDIK RIPE maintainer `mnt-bg-eurocrypt-1`; registrant admin contact is a personal name, withheld (provider/registrant-side, not an operator identification).
